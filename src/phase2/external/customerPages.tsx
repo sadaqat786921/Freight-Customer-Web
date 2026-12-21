@@ -10,7 +10,7 @@ import { AIBox, Bar, Btn, Chips, DataTable, DetailShell, Field, KV, Modal, Panel
 import { CodeCheck, UploadBox } from "@/phase2/external/shell"
 import { FleetMap, LiveMap } from "@/phase2/map"
 import cn from "@/utils/cn"
-import { customerStore, eur, now, updateDelivery, updateInvoice, useCustomer, withVatOf, termsLabel, type Delivery } from "@/phase2/external/customerStore"
+import { can, customerStore, eur, myUser, now, updateDelivery, updateInvoice, useCustomer, withVatOf, termsLabel, type Delivery } from "@/phase2/external/customerStore"
 import { AlertRow, AuthShell, AuthTitle, BASE, COMPANY, PortalPage, Stars, callExtria, city, customerAlerts, running, statusOf, trackOf } from "@/phase2/external/customerKit"
 
 /* ============================== Sign in / forgot password ============================== */
@@ -206,12 +206,12 @@ export function CustomerHome() {
   const waiting = s.deliveries.filter((d) => d.status === "Draft").length + s.emails.filter((e) => e.status === "Question for you").length
   const onMap = run.filter((d) => d.status === "On the way" || d.status === "Picked Up")
   return (
-    <PortalPage title="Home" sub={`Good afternoon, ${s.me === "Owner" ? "Laura" : "Jordi"}. Here is how your deliveries are doing.`}>
+    <PortalPage title="Home" sub={`Good afternoon, ${myUser(s).name.split(" ")[0]}. Here is how your deliveries are doing.`}>
       <div className="grid grid-cols-4 gap-4">
         <Stat label="Active deliveries" value={run.length} sub={run.some((d) => d.risk || d.problem) ? `${run.filter((d) => d.risk || d.problem).length} may be late` : "All on time"} subColor={run.some((d) => d.risk || d.problem) ? "#D97706" : "var(--color-success)"} onClick={() => go(`${BASE}/deliveries`)} />
         <Stat label="Arriving today" value={run.filter((d) => d.eta.startsWith("Today")).length} sub="Follow them live" onClick={() => go(`${BASE}/tracking`)} />
         <Stat label="Waiting for you" value={waiting} sub="Documents or a question" subColor={waiting ? "#D97706" : undefined} pill={waiting ? "To do" : undefined} pillVariant="warning" onClick={() => go(`${BASE}/alerts`)} />
-        {s.me === "Owner" ? <Stat label="To pay" value={eur(toPay)} sub={s.invoices.some((i) => i.status === "Overdue") ? "1 invoice overdue" : "No late invoices"} subColor={s.invoices.some((i) => i.status === "Overdue") ? "var(--color-danger)" : undefined} onClick={() => go(`${BASE}/invoices`)} />
+        {can(s, "invoices") ? <Stat label="To pay" value={eur(toPay)} sub={s.invoices.some((i) => i.status === "Overdue") ? "1 invoice overdue" : "No late invoices"} subColor={s.invoices.some((i) => i.status === "Overdue") ? "var(--color-danger)" : undefined} onClick={() => go(`${BASE}/invoices`)} />
           : <Stat label="Delivered" value={s.deliveries.filter((d) => d.status === "Delivered").length} sub="This month" subColor="var(--color-success)" onClick={() => go(`${BASE}/deliveries?tab=Delivered`)} />}
       </div>
       <div className="grid grid-cols-3 gap-5">
@@ -237,7 +237,7 @@ export function CustomerHome() {
         </Panel>
         <Panel title="Book a delivery">
           <Text className="text-sm text-body">Tell us what to move and where. The AI finds the goods type and the papers you need, then EXTRIA finds the carrier.</Text>
-          <Btn className="mt-4 w-full justify-center" icon={<Plus size={14} />} onClick={() => go(`${BASE}/book`)}>New Delivery</Btn>
+          {can(s, "book") ? <Btn className="mt-4 w-full justify-center" icon={<Plus size={14} />} onClick={() => go(`${BASE}/book`)}>New Delivery</Btn> : <Text className="mt-3 text-xs text-muted">Your role can’t book deliveries. Ask your account owner.</Text>}
           <div className="mt-4 rounded-xl bg-surface p-3">
             <Text className="flex items-center gap-1.5 text-sm font-semibold text-heading"><Mail size={14} /> Or send an email</Text>
             <Text className="mt-1 text-xs text-muted">Write to <b className="text-heading">orders@extria.com</b> and the AI turns it into a delivery. <button className="font-semibold text-brand" onClick={() => go(`${BASE}/emails`)}>See your emails</button></Text>
@@ -318,8 +318,8 @@ function DeliveryPage() {
   const beforePickup = d.status === "Finding a carrier" || d.status === "Carrier found"
   const moving = d.status === "On the way" || d.status === "Picked Up"
   const at = stepAt(d)
-  const owner = s.me === "Owner"
-  const me = owner ? "Laura Méndez (you)" : "Jordi Puig (you)"
+  const owner = can(s, "invoices")
+  const me = `${myUser(s).name} (you)`
   const pickSite = s.sites.find((x) => x.id === d.pickupSite)
   const dropSite = s.sites.find((x) => x.id === d.dropSite)
   const send = () => { if (!msg.trim()) return; updateDelivery(d.id, { room: [...d.room, { who: me, text: msg.trim(), time: now() }] }); setMsg(""); window.setTimeout(() => end.current?.scrollIntoView({ behavior: "smooth" }), 50) }
@@ -348,7 +348,7 @@ function DeliveryPage() {
       actions={<>
         <Btn kind="outline" icon={<Phone size={14} />} onClick={() => callExtria("About this delivery", d.ref)}>Call EXTRIA</Btn>
         {(beforePickup || moving) && <Btn kind="outline" icon={<AlertTriangle size={14} />} onClick={() => setProblem(true)}>Report a Problem</Btn>}
-        {beforePickup && <Btn kind="danger" onClick={() => setCancel(true)}>Cancel Delivery</Btn>}
+        {beforePickup && can(s, "cancel") && <Btn kind="danger" onClick={() => setCancel(true)}>Cancel Delivery</Btn>}
         {delivered && !d.rating && <Btn icon={<Star size={14} />} onClick={() => setRate(true)}>Rate the Carrier</Btn>}
       </>}
       header={
@@ -403,7 +403,7 @@ function DeliveryPage() {
               <div className="flex items-center justify-between"><Text className="text-xl font-bold text-heading">{eur(total)}</Text>{inv && <Status value={inv.status} />}</div>
               <Text className="mt-1 text-xs text-muted">{termsLabel(d.terms, d.due)} · {d.method}</Text>
               {owner && inv && <Btn kind={inv.status === "Overdue" ? "primary" : "outline"} className="mt-3 w-full justify-center" onClick={() => go(`${BASE}/invoices/${inv.id}`)}>Open Invoice</Btn>}
-              {!owner && <Text className="mt-2 text-xs text-muted">Invoices are handled by your account owner.</Text>}
+              {!owner && <Text className="mt-2 text-xs text-muted">Invoices are handled by someone else in your company.</Text>}
             </Panel>
             <Panel title="Booked by" className="border border-border shadow-none!"><Text className="text-sm text-body">{d.bookedBy}{d.fromEmail ? " · from an email" : ""}</Text>{d.fromEmail && <Btn kind="ghost" className="mt-1" onClick={() => go(`${BASE}/emails/${d.fromEmail}`)}>See the email</Btn>}</Panel>
           </div>
@@ -615,7 +615,7 @@ export function CustomerAlerts() {
   const all = customerAlerts(s)
   const list = all.filter((a) => f === "All" || a.kind === f)
   const count = (k: string) => all.filter((a) => a.kind === k).length
-  const kinds = (s.me === "Owner" ? ["All", "Deliveries", "Documents", "Invoices", "Emails", "Ratings"] : ["All", "Deliveries", "Documents", "Emails", "Ratings"]) as ("All" | "Deliveries" | "Documents" | "Invoices" | "Emails" | "Ratings")[]
+  const kinds = (can(s, "invoices") ? ["All", "Deliveries", "Documents", "Invoices", "Emails", "Ratings"] : ["All", "Deliveries", "Documents", "Emails", "Ratings"]) as ("All" | "Deliveries" | "Documents" | "Invoices" | "Emails" | "Ratings")[]
   return (
     <PortalPage title="Alerts" sub="Everything that needs you, in one place. An alert goes away by itself when it is done.">
       <div className="grid grid-cols-4 gap-4">

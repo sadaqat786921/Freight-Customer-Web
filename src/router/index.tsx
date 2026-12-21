@@ -35,6 +35,7 @@ export const router = createRouter([
       { path: "sites", lazy: async () => ({ Component: (await M()).CustomerSites }) },
       { path: "sites/:id", lazy: async () => ({ Component: (await M()).CustomerSite }) },
       { path: "team", lazy: async () => ({ Component: (await M()).CustomerTeam }) },
+      { path: "team/role/:id", lazy: async () => ({ Component: (await M()).CustomerRole }) },
       { path: "team/:id", lazy: async () => ({ Component: (await M()).CustomerMember }) },
       { path: "account", lazy: async () => ({ Component: (await M()).CustomerAccount }) },
       { path: "support", lazy: async () => ({ Component: (await M()).CustomerSupport }) },

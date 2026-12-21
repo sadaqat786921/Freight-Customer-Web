@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react"
-import { useNavigate, useParams, useSearchParams } from "react-router"
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import {
-  AlertTriangle, Building2, CalendarDays, Check, CheckCircle2, CreditCard, Download, FileText, Landmark, LifeBuoy, Mail, MapPin, Paperclip, Phone, Plus, Send, Sparkles, Truck, UserPlus, Wallet, Warehouse,
+  AlertTriangle, Building2, ChevronRight, ShieldCheck, CalendarDays, Check, CheckCircle2, CreditCard, Download, FileText, Landmark, LifeBuoy, Mail, MapPin, Paperclip, Phone, Plus, Send, Sparkles, Truck, UserPlus, Wallet, Warehouse,
 } from "lucide-react"
 import Text from "@/components/ui/Text"
-import { AIBox, Btn, Chips, DataTable, DetailShell, Field, KV, Modal, Panel, Row, SearchBox, Stat, Status, SubTitle, Td, Timeline, Toolbar, inputCls, useToast } from "@/phase2/ui"
+import Button from "@/components/ui/Button"
+import { AIBox, Btn, Chips, DataTable, DetailShell, Field, Initials, KV, Modal, Panel, Row, SearchBox, Stat, Status, SubTitle, Td, Timeline, Toggle, Toolbar, inputCls, useToast } from "@/phase2/ui"
 import { CodeCheck, UploadBox } from "@/phase2/external/shell"
 import cn from "@/utils/cn"
 import {
+  ROLE_RIGHTS, ROLE_SECTIONS, can, myUser, roleOf, type Role,
   CATEGORIES, addDays, aiCategory, customerStore, docsFor, eur, fmtDate, isoDate, kmBetween, notify, now, priceOf, updateDelivery, updateEmail, updateInvoice, useCustomer, withVatOf,
   type DocCheck, type Delivery, type Site, type Terms, type User,
 } from "@/phase2/external/customerStore"
@@ -68,9 +70,9 @@ export function CustomerBook() {
     const base: Delivery = {
       id: draft?.id || "n" + Date.now(), ref, from: `${fromName}, ES`, to: `${toName}, ${({ s2: "FR", s4: "IT" } as Record<string, string>)[to] || "ES"}`, pickupSite: from === "new" ? "s1" : from, dropSite: to, pickup: dayLabel(pDate, pTime), deliverBy: dayLabel(dDate, dTime), eta: dayLabel(dDate, dTime),
       goods: goods.trim(), pallets: Number(pallets) || 1, weight: `${Number(weight).toLocaleString("en-GB")} kg`, category: ai?.category || "General goods", needs: ai?.needs || "Light Commercial",
-      price, terms, due, method, status: "Finding a carrier", progress: 0, bookedBy: s.me === "Owner" ? "Laura Méndez" : "Jordi Puig", docs,
+      price, terms, due, method, status: "Finding a carrier", progress: 0, bookedBy: myUser(s).name, docs,
       room: [{ who: "AI Helper", text: "Booking received. EXTRIA is finding the best carrier for this delivery.", time: now(), kind: "ai" }],
-      history: [...(draft?.history || []), { when: `Today ${now()}`, text: `Booked by ${s.me === "Owner" ? "Laura Méndez" : "Jordi Puig"} · ${terms === "My date" ? `pay on your date (${due})` : terms === "On delivery" ? "pay on delivery" : `pay in ${terms}`}` }, { when: `Today ${now()}`, text: `AI checked ${docs.length} documents · all passed` }],
+      history: [...(draft?.history || []), { when: `Today ${now()}`, text: `Booked by ${myUser(s).name} · ${terms === "My date" ? `pay on your date (${due})` : terms === "On delivery" ? "pay on delivery" : `pay in ${terms}`}` }, { when: `Today ${now()}`, text: `AI checked ${docs.length} documents · all passed` }],
     }
     customerStore.set((x) => ({
       ...x,
@@ -485,40 +487,179 @@ export function CustomerSite() {
   )
 }
 
-/* ============================== Team ============================== */
-const ROLE_CAN: Record<User["role"], string[]> = {
-  "Account owner": ["Book and follow deliveries", "Transport Rooms and calls", "Invoices and payments", "Invite and manage the team", "Company details and billing"],
-  Booker: ["Book and follow deliveries", "Transport Rooms and calls", "Addresses & sites"],
-  "Finance (invoices only)": ["See and pay invoices", "Download invoices and proof of delivery"],
+/* ============================== Team, roles & access ============================== */
+const accessSummary = (r?: Role) => {
+  if (!r) return "—"
+  if (r.locked) return "Everything"
+  const names = ROLE_SECTIONS.flatMap((g) => g.items).filter(([k]) => r.access[k]).map(([, n]) => n)
+  return names.length ? `${names.length} sections · ${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}` : "Home only"
 }
+
 export function CustomerTeam() {
   const go = useNavigate()
   const s = useCustomer()
-  const owner = s.me === "Owner"
+  const [params] = useSearchParams()
+  const people = can(s, "people")
+  const [tab, setTab] = useState<"People" | "Roles & Access">(params.get("tab") === "roles" && people ? "Roles & Access" : "People")
   const [add, setAdd] = useState(false)
-  const [f, setF] = useState({ name: "", email: "", phone: "", role: "Booker" as User["role"] })
+  const firstRole = s.roles.find((r) => !r.locked)?.name || ""
+  const [f, setF] = useState({ name: "", email: "", phone: "", role: firstRole })
   const [toast, show] = useToast()
+  const close = () => { setAdd(false); setF({ name: "", email: "", phone: "", role: firstRole }) }
+  const dup = s.users.some((u) => u.email.toLowerCase() === f.email.trim().toLowerCase())
+  const tabs = (people ? ["People", "Roles & Access"] : ["People"]) as ("People" | "Roles & Access")[]
   return (
-    <PortalPage title="Team" sub="People at your company who can use EXTRIA. Each person has their own login and phone code." right={owner && <Btn icon={<UserPlus size={14} />} onClick={() => setAdd(true)}>Invite a Person</Btn>}>
-      <div className="grid grid-cols-3 gap-4">{(Object.keys(ROLE_CAN) as User["role"][]).map((r) => <Panel key={r} title={r}><Text className="text-xs text-muted">{ROLE_CAN[r].join(" · ")}</Text></Panel>)}</div>
-      <DataTable head={["Name", "Email", "Role", "Status", "Last sign-in"]} isEmpty={false} empty="">
-        {s.users.map((u) => <Row key={u.email} onClick={() => go(`${BASE}/team/${slug(u.email)}`)}><Td className="font-semibold text-heading">{u.name}</Td><Td>{u.email}</Td><Td>{u.role}</Td><Td><Status value={u.status} /></Td><Td>{u.last}</Td></Row>)}
-      </DataTable>
-      {!owner && <Text className="text-xs text-muted">Only the account owner can invite or change people.</Text>}
+    <PortalPage title="Team" sub="People at your company who can use EXTRIA. Each person opens only what their role allows. The account owner decides the roles."
+      right={people ? (tab === "People" ? <Btn icon={<UserPlus size={14} />} onClick={() => setAdd(true)}>Invite a Person</Btn> : <Btn icon={<Plus size={14} />} onClick={() => go(`${BASE}/team/role/new`)}>Create Role</Btn>) : undefined}>
+      <Toolbar><Chips options={tabs} value={tab} onChange={setTab} counts={{ People: s.users.length, "Roles & Access": s.roles.length }} /></Toolbar>
+      {tab === "People" && (
+        <>
+          <DataTable head={["Name", "Email", "Role", "Can open", "Status", "Last sign-in"]} isEmpty={false} empty="">
+            {s.users.map((u) => <Row key={u.email} onClick={() => go(`${BASE}/team/${slug(u.email)}`)}><Td className="font-semibold text-heading">{u.name}</Td><Td>{u.email}</Td><Td><b className="text-heading">{u.role}</b></Td><Td>{accessSummary(roleOf(s, u.role))}</Td><Td><Status value={u.status} /></Td><Td>{u.last}</Td></Row>)}
+          </DataTable>
+          {!people && <Text className="text-xs text-muted">Only the account owner can invite people or change roles.</Text>}
+        </>
+      )}
+      {tab === "Roles & Access" && people && (
+        <>
+          <AIBox title="How roles work">Type a role name, switch on the sections it can open, then give the role to people in your company. Each person sees only those sections. Changes work at once, also in the phone app.</AIBox>
+          <DataTable head={["Role", "What it is for", "Can open", "People", "Last changed"]} isEmpty={false} empty="">
+            {s.roles.map((r) => (
+              <Row key={r.id} onClick={() => go(`${BASE}/team/role/${r.id}`)}>
+                <Td><div className="flex items-center gap-2"><ShieldCheck size={16} className="text-brand" /><b className="text-heading">{r.name}</b>{r.locked && <span className="rounded-full bg-neutral-bg px-2 py-0.5 text-xs font-semibold text-muted">Fixed</span>}</div></Td>
+                <Td>{r.about || "—"}</Td><Td>{accessSummary(r)}</Td><Td>{s.users.filter((u) => u.role === r.name).length}</Td><Td>{r.changed}</Td>
+              </Row>
+            ))}
+          </DataTable>
+        </>
+      )}
       {add && (
-        <Modal title="Invite a person" sub="They get an email to set a password, then a code on their phone each time they sign in." onClose={() => setAdd(false)}
-          footer={<><Btn kind="outline" onClick={() => setAdd(false)}>Cancel</Btn><Btn disabled={!f.name.trim() || !f.email.includes("@")} onClick={() => { customerStore.set((x) => ({ ...x, users: [...x.users, { ...f, name: f.name.trim(), email: f.email.trim(), status: "Invited", last: "—", since: "Invited today" }] })); setAdd(false); show(`Invitation sent to ${f.email}`); setF({ name: "", email: "", phone: "", role: "Booker" }) }}>Send Invitation</Btn></>}>
+        <Modal title="Invite a person" sub="They get an email to set a password, then a code on their phone each time they sign in." onClose={close}
+          footer={<><Btn kind="outline" onClick={close}>Cancel</Btn><Btn disabled={!f.name.trim() || !f.email.includes("@") || dup || !f.role} onClick={() => { customerStore.set((x) => ({ ...x, users: [...x.users, { name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim(), role: f.role, status: "Invited", last: "—", since: "Invited today" }] })); show(`Invitation sent to ${f.email}`); close() }}>Send Invitation</Btn></>}>
           <div className="flex flex-col gap-3">
             <Field label="Full name"><input className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
             <Field label="Work email"><input className={inputCls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+            {dup && <Text className="text-xs font-semibold text-danger">Someone already has this email.</Text>}
             <Field label="Mobile (for the sign-in code)"><input className={inputCls} value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="+34 6.." /></Field>
-            <Field label="Role"><select className={inputCls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as User["role"] })}><option>Booker</option><option>Finance (invoices only)</option><option>Account owner</option></select></Field>
-            <Text className="text-xs text-muted">{ROLE_CAN[f.role].join(" · ")}</Text>
+            <Field label="Role"><select aria-label="Role" className={inputCls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{s.roles.filter((r) => !r.locked).map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}</select></Field>
+            <Text className="text-xs text-muted">Can open: {accessSummary(roleOf(s, f.role))}. <Button className="font-semibold text-brand" onClick={() => { close(); go(`${BASE}/team/role/new`) }}>Make a new role</Button></Text>
           </div>
         </Modal>
       )}
       {toast}
     </PortalPage>
+  )
+}
+
+export function CustomerRole() {
+  const { id } = useParams()
+  return <CustomerRoleInner key={id} id={id || ""} isNew={id === "new"} />
+}
+
+function CustomerRoleInner({ id, isNew }: { id: string; isNew: boolean }) {
+  const go = useNavigate()
+  const s = useCustomer()
+  const [toast, show] = useToast()
+  const role = s.roles.find((r) => r.id === id)
+  const blank = Object.fromEntries([...ROLE_SECTIONS.flatMap((g) => g.items.map(([k]) => k)), ...ROLE_RIGHTS.map(([k]) => k)].map((k) => [k, false]))
+  const [name, setName] = useState(role?.name || "")
+  const [about, setAbout] = useState(role?.about || "")
+  const [access, setAccess] = useState<Record<string, boolean>>(role ? { ...role.access } : { ...blank, deliveries: true, tracking: true })
+  const [tab, setTab] = useState("access")
+  const [del, setDel] = useState(false)
+  const back = () => go(`${BASE}/team?tab=roles`)
+  if (!can(s, "people")) return <Navigate to={`${BASE}/team`} replace />
+  if (!isNew && !role) return <PortalPage title="Not found"><Btn className="w-fit" onClick={back}>Back to Roles & Access</Btn></PortalPage>
+  const locked = !!role?.locked
+  const total = ROLE_SECTIONS.flatMap((g) => g.items).length
+  const clash = s.roles.some((r) => r.id !== id && r.name.trim().toLowerCase() === name.trim().toLowerCase())
+  const members = role ? s.users.filter((u) => u.role === role.name) : []
+  const changed = !role || name.trim() !== role.name || about.trim() !== role.about || JSON.stringify(access) !== JSON.stringify(role.access)
+  const ok = !!name.trim() && !clash && changed
+  const opened = ROLE_SECTIONS.flatMap((g) => g.items).filter(([k]) => access[k]).length
+  const save = () => {
+    const clean = name.trim()
+    if (isNew) {
+      const nid = "r" + Date.now()
+      customerStore.set((x) => ({ ...x, roles: [...x.roles, { id: nid, name: clean, about: about.trim(), access, changed: "Today", history: [{ when: `Today ${now()}`, text: `Made by ${myUser(x).name} · can open ${opened} sections` }] }] }))
+      notify(`New role "${clean}" made. You can give it to people now.`, `${BASE}/team/role/${nid}`)
+      go(`${BASE}/team/role/${nid}`, { replace: true })
+      return
+    }
+    const old = role!.name
+    customerStore.set((x) => ({
+      ...x,
+      roles: x.roles.map((r) => (r.id === id ? { ...r, name: clean, about: about.trim(), access, changed: "Today", history: [{ when: `Today ${now()}`, text: `${myUser(x).name} changed ${clean !== old ? `the name to "${clean}" and ` : ""}what it can open (${opened} sections)` }, ...r.history] } : r)),
+      users: x.users.map((u) => (u.role === old ? { ...u, role: clean } : u)),
+    }))
+    show(members.length ? `Saved. ${members.length} ${members.length === 1 ? "person sees" : "people see"} the change now.` : "Saved")
+  }
+  const groupAll = (keys: string[], on: boolean) => setAccess((a) => ({ ...a, ...Object.fromEntries(keys.map((k) => [k, on])) }))
+  const switchRow = (k: string, label: string, sub?: string) => (
+    <div key={k} className="flex items-center justify-between border-b border-neutral-bg py-3 last:border-0">
+      <div><Text className="text-sm font-semibold text-heading">{label}</Text>{sub && <Text className="text-xs text-muted">{sub}</Text>}</div>
+      {locked ? <span className="flex items-center gap-1 text-sm font-semibold text-success"><CheckCircle2 size={15} /> Yes</span>
+        : <span aria-label={`Switch ${label}`}><Toggle on={!!access[k]} onChange={(v) => setAccess((a) => ({ ...a, [k]: v }))} /></span>}
+    </div>
+  )
+  return (
+    <DetailShell backLabel="Roles & Access" onBack={back} crumb={isNew ? "New role" : role!.name}
+      tabs={isNew ? [["access", "What it can open"]] : [["access", "What it can open"], ["people", `People (${members.length})`], ["history", "History"]]} tab={tab} setTab={setTab}
+      actions={locked ? undefined : <>
+        {!isNew && <Btn kind="danger" onClick={() => setDel(true)}>Delete Role</Btn>}
+        <Btn kind="outline" onClick={back}>Cancel</Btn>
+        <Btn icon={<Check size={14} />} disabled={!ok} onClick={save}>{isNew ? "Create Role" : "Save Changes"}</Btn>
+      </>}
+      header={
+        <div className="flex items-start gap-5">
+          <div className="flex size-16 items-center justify-center rounded-2xl bg-shade-eff6ff text-brand"><ShieldCheck size={28} /></div>
+          <div className="grid flex-1 grid-cols-2 gap-4">
+            <Field label="Role name"><input aria-label="Role name" className={inputCls} disabled={locked} value={name} onChange={(e) => setName(e.target.value)} placeholder="For example: Warehouse planner" /></Field>
+            <Field label="What it is for (optional)"><input aria-label="What it is for" className={inputCls} disabled={locked} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="One short line" /></Field>
+            {clash && <Text className="col-span-2 text-xs font-semibold text-danger">There is already a role with this name.</Text>}
+            {locked && <Text className="col-span-2 text-sm text-muted">The Account owner role is fixed. It always has everything and can’t be changed or deleted.</Text>}
+          </div>
+        </div>
+      }>
+      {tab === "access" && (
+        <div className="grid grid-cols-3 gap-5">
+          <div className="col-span-2 flex flex-col gap-5">
+            <Panel title="Sections it can open" className="border border-border shadow-none!" right={<Text className="text-sm text-muted">Home is always open</Text>}>
+              {ROLE_SECTIONS.map((g) => (
+                <div key={g.group} className="mb-3 last:mb-0">
+                  <div className="flex items-center justify-between pt-2"><SubTitle>{g.group}</SubTitle>
+                    {!locked && <div className="flex gap-3 text-xs font-semibold"><Button className="text-brand" onClick={() => groupAll(g.items.map(([k]) => k), true)}>All on</Button><Button className="text-muted" onClick={() => groupAll(g.items.map(([k]) => k), false)}>All off</Button></div>}
+                  </div>
+                  {g.items.map(([k, n]) => switchRow(k, n))}
+                </div>
+              ))}
+            </Panel>
+            <Panel title="Extra rights" className="border border-border shadow-none!">{ROLE_RIGHTS.map(([k, n, sub]) => switchRow(k, n, sub))}</Panel>
+          </div>
+          <div className="flex flex-col gap-5">
+            <Panel title="Summary" className="border border-border shadow-none!"><KV cols={1} items={[["Sections", `${locked ? total : opened} of ${total}`], ["People with this role", String(members.length)], ["Works on", "Website and phone app"]]} /></Panel>
+            <AIBox title="Good to know">Invoices and billing hold money details. Switch them on only for people you trust with money. Every change is saved in the History.</AIBox>
+          </div>
+        </div>
+      )}
+      {tab === "people" && (
+        <Panel title="People with this role" className="border border-border shadow-none!" right={<Btn kind="soft" onClick={() => go(`${BASE}/team`)}>Open Team</Btn>}>
+          {members.length ? members.map((m) => (
+            <Button key={m.email} onClick={() => go(`${BASE}/team/${slug(m.email)}`)} className="flex w-full items-center gap-3 border-b border-neutral-bg py-3 text-left last:border-0">
+              <Initials name={m.name} square={false} size={34} /><div className="flex-1"><Text className="text-sm font-bold text-heading">{m.name}</Text><Text className="text-xs text-muted">{m.email}</Text></div><Status value={m.status} /><ChevronRight size={16} className="text-muted" />
+            </Button>
+          )) : <Text className="py-4 text-sm text-muted">No one has this role yet. Give it to someone on their page in Team, or when you invite them.</Text>}
+        </Panel>
+      )}
+      {tab === "history" && role && <Panel title="History" className="border border-border shadow-none!"><Timeline items={role.history} /></Panel>}
+      {del && (
+        <Modal title={`Delete the role "${role!.name}"?`} sub={members.length ? `${members.length} ${members.length === 1 ? "person has" : "people have"} this role. Give them another role first.` : "This can’t be undone."} onClose={() => setDel(false)}
+          footer={<><Btn kind="outline" onClick={() => setDel(false)}>Cancel</Btn><Btn kind="danger" disabled={members.length > 0} onClick={() => { customerStore.set((x) => ({ ...x, roles: x.roles.filter((r) => r.id !== id) })); notify(`Role "${role!.name}" deleted`, `${BASE}/team?tab=roles`); back() }}>Delete Role</Btn></>}>
+          <Text className="text-sm text-body">{members.length ? members.map((m) => m.name).join(", ") : "No one has this role."}</Text>
+        </Modal>
+      )}
+      {toast}
+    </DetailShell>
   )
 }
 
@@ -528,23 +669,37 @@ export function CustomerMember() {
   const s = useCustomer()
   const u = s.users.find((x) => slug(x.email) === id)
   const [off, setOff] = useState(false)
+  const [newRole, setNewRole] = useState("")
   const [toast, show] = useToast()
   if (!u) return <PortalPage title="Person not found"><Btn className="w-fit" onClick={() => go(`${BASE}/team`)}>Back to Team</Btn></PortalPage>
-  const owner = s.me === "Owner"
-  const isMe = u.name === (owner ? "Laura Méndez" : "Jordi Puig")
+  const isMe = u.email === myUser(s).email
+  const r = roleOf(s, u.role)
+  const edit = can(s, "people") && !isMe && !r?.locked
   const set = (p: Partial<User>, msg: string) => { customerStore.set((x) => ({ ...x, users: x.users.map((y) => (y.email === u.email ? { ...y, ...p } : y)) })); show(msg) }
+  const rows: [string, boolean][] = [["Home", true], ...[...ROLE_SECTIONS.flatMap((g) => g.items), ...ROLE_RIGHTS.map(([k, n]) => [k, n] as [string, string])].map(([k, n]) => [n, !!r && (r.locked || !!r.access[k])] as [string, boolean])]
   return (
     <PortalPage title={u.name} sub={`${u.role} · ${u.email}`} right={<>
       <Btn kind="outline" onClick={() => go(`${BASE}/team`)}>Back to Team</Btn>
-      {owner && !isMe && u.status === "Invited" && <Btn kind="outline" onClick={() => show(`Invitation sent again to ${u.email}`)}>Resend Invitation</Btn>}
-      {owner && !isMe && (u.status === "Deactivated" ? <Btn kind="success" onClick={() => set({ status: "Active" }, `${u.name} can sign in again`)}>Turn Login Back On</Btn> : <Btn kind="danger" onClick={() => setOff(true)}>Turn Off Login</Btn>)}
+      {edit && u.status === "Invited" && <Btn kind="outline" onClick={() => show(`Invitation sent again to ${u.email}`)}>Resend Invitation</Btn>}
+      {edit && (u.status === "Deactivated" ? <Btn kind="success" onClick={() => set({ status: "Active" }, `${u.name} can sign in again`)}>Turn Login Back On</Btn> : <Btn kind="danger" onClick={() => setOff(true)}>Turn Off Login</Btn>)}
     </>}>
       <div className="grid grid-cols-3 gap-5">
-        <Panel title="Details"><KV cols={1} items={[["Status", <Status key="s" value={u.status} />], ["Mobile", u.phone], ["Since", u.since], ["Last sign-in", u.last]]} /></Panel>
-        <Panel title="Role" className="col-span-2">
-          {owner && !isMe ? <select className={inputCls + " max-w-xs"} value={u.role} onChange={(e) => set({ role: e.target.value as User["role"] }, "Role changed")}><option>Account owner</option><option>Booker</option><option>Finance (invoices only)</option></select> : <Text className="font-semibold text-heading">{u.role}</Text>}
-          <SubTitle>What {u.name.split(" ")[0]} can do</SubTitle>
-          {ROLE_CAN[u.role].map((c) => <Text key={c} className="flex items-center gap-2 py-1 text-sm text-body"><CheckCircle2 size={15} className="text-success" /> {c}</Text>)}
+        <div className="flex flex-col gap-5">
+          <Panel title="Details"><KV cols={1} items={[["Status", <Status key="s" value={u.status} />], ["Mobile", u.phone || "—"], ["Since", u.since], ["Last sign-in", u.last]]} /></Panel>
+          {edit && (
+            <Panel title="Role">
+              <Field label="Give this person a role"><select aria-label="Change role" className={inputCls} value={newRole || u.role} onChange={(e) => setNewRole(e.target.value)}>{s.roles.filter((x) => !x.locked).map((x) => <option key={x.id} value={x.name}>{x.name}</option>)}</select></Field>
+              <Text className="mt-2 text-xs text-muted">Can open: {accessSummary(roleOf(s, newRole || u.role))}</Text>
+              <Btn className="mt-3 w-full justify-center" disabled={!newRole || newRole === u.role} onClick={() => {
+                const from = u.role
+                customerStore.set((x) => ({ ...x, roles: x.roles.map((rr) => (rr.name === newRole ? { ...rr, history: [{ when: `Today ${now()}`, text: `${myUser(x).name} gave this role to ${u.name} (was ${from})` }, ...rr.history] } : rr)) }))
+                set({ role: newRole }, `${u.name} is now ${newRole}`); setNewRole("")
+              }}>Save Role</Btn>
+            </Panel>
+          )}
+        </div>
+        <Panel title={`What ${u.name.split(" ")[0]} can open`} className="col-span-2" right={can(s, "people") && r ? <Btn kind="ghost" onClick={() => go(`${BASE}/team/role/${r.id}`)}>Open the role</Btn> : undefined}>
+          {rows.map(([k, ok]) => <div key={k} className="flex items-center justify-between border-b border-neutral-bg py-2.5 text-sm last:border-0"><span className="text-body">{k}</span>{ok ? <span className="flex items-center gap-1 font-semibold text-success"><CheckCircle2 size={15} /> Yes</span> : <span className="font-semibold text-muted">No</span>}</div>)}
         </Panel>
       </div>
       {off && <Modal title={`Turn off ${u.name}’s login?`} sub="They can’t sign in any more. Their bookings stay." onClose={() => setOff(false)} footer={<><Btn kind="outline" onClick={() => setOff(false)}>Cancel</Btn><Btn kind="danger" onClick={() => { set({ status: "Deactivated" }, `${u.name} can no longer sign in`); setOff(false) }}>Turn Off</Btn></>}><span /></Modal>}
@@ -556,7 +711,8 @@ export function CustomerMember() {
 /* ============================== Account & documents ============================== */
 export function CustomerAccount() {
   const s = useCustomer()
-  const owner = s.me === "Owner"
+  const owner = can(s, "billing")
+  const mu = myUser(s)
   const [bill, setBill] = useState(s.billing)
   const [pw, setPw] = useState(false)
   const [card, setCard] = useState(false)
@@ -576,7 +732,7 @@ export function CustomerAccount() {
             <div className="grid size-10 place-items-center rounded-xl bg-brand-light text-brand"><FileText size={17} /></div>
             <div className="flex-1"><Text className="text-sm font-semibold text-heading">{d.name}</Text><Text className="text-xs text-muted">{d.expiry}</Text></div>
             <Status value={d.status} />
-            {owner && <Btn kind={d.status === "Expiring Soon" ? "primary" : "soft"} icon={<Plus size={14} />} onClick={() => { setDoc(d.name, "Checking"); show("Uploaded. The AI is reading it."); window.setTimeout(() => setDoc(d.name, d.status === "Passed" ? "Passed" : "Valid", d.status === "Passed" ? "Checked today" : "Expires 31 Jan 2028"), 2200) }}>Upload New</Btn>}
+            {can(s, "docs") && <Btn kind={d.status === "Expiring Soon" ? "primary" : "soft"} icon={<Plus size={14} />} onClick={() => { setDoc(d.name, "Checking"); show("Uploaded. The AI is reading it."); window.setTimeout(() => setDoc(d.name, d.status === "Passed" ? "Passed" : "Valid", d.status === "Passed" ? "Checked today" : "Expires 31 Jan 2028"), 2200) }}>Upload New</Btn>}
           </div>
         ))}
       </Panel>
@@ -591,9 +747,9 @@ export function CustomerAccount() {
               <Text className="text-xs text-muted">For each delivery you can still pick other terms or your own payment date.</Text>
             </div>
           </Panel>
-        ) : <Panel title="Billing"><Text className="text-sm text-muted">Billing is managed by your account owner.</Text></Panel>}
+        ) : <Panel title="Billing"><Text className="text-sm text-muted">Billing is managed by someone else in your company.</Text></Panel>}
         <Panel title="Sign-in and security">
-          <KV cols={1} items={[["Email", owner ? "l.mendez@iberiapharma.es" : "j.puig@iberiapharma.es"], ["Phone for codes", owner ? "+34 600 ••• 421" : "+34 600 ••• 019"], ["Password", "Changed 2 months ago"]]} />
+          <KV cols={1} items={[["Email", mu.email], ["Phone for codes", mu.phone.slice(0, 7) + " ••• " + mu.phone.slice(-3)], ["Password", "Changed 2 months ago"]]} />
           <Btn kind="outline" className="mt-4" onClick={() => setPw(true)}>Change Password</Btn>
         </Panel>
       </div>
@@ -636,7 +792,7 @@ export function CustomerSupport() {
         <Modal title="Ask a question" sub="The AI answers straight away. You can ask for a person at any time." onClose={() => setOpen(false)}
           footer={<><Btn kind="outline" onClick={() => setOpen(false)}>Cancel</Btn><Btn disabled={!f.topic.trim() || !f.text.trim()} onClick={() => {
             const id = "t" + Date.now()
-            customerStore.set((x) => ({ ...x, tickets: [{ id, no: `SUP-${3302 + x.tickets.length}`, topic: f.topic.trim(), ref: f.ref, status: "Answered", opened: `Today ${now()}`, msgs: [{ who: `${s.me === "Owner" ? "Laura Méndez" : "Jordi Puig"} (you)`, text: f.text.trim(), time: now() }, { who: "AI Helper", text: f.ref ? `I’ve looked at ${f.ref}. A person from EXTRIA will confirm the details here shortly.` : "Thank you. A person from EXTRIA will answer here shortly.", time: now(), kind: "ai" }] }, ...x.tickets] }))
+            customerStore.set((x) => ({ ...x, tickets: [{ id, no: `SUP-${3302 + x.tickets.length}`, topic: f.topic.trim(), ref: f.ref, status: "Answered", opened: `Today ${now()}`, msgs: [{ who: `${myUser(s).name} (you)`, text: f.text.trim(), time: now() }, { who: "AI Helper", text: f.ref ? `I’ve looked at ${f.ref}. A person from EXTRIA will confirm the details here shortly.` : "Thank you. A person from EXTRIA will answer here shortly.", time: now(), kind: "ai" }] }, ...x.tickets] }))
             setOpen(false); setF({ topic: "", ref: "", text: "" }); go(`${BASE}/support/${id}`)
           }}>Send</Btn></>}>
           <div className="flex flex-col gap-3">
@@ -662,7 +818,7 @@ export function CustomerTicket() {
     return () => window.clearTimeout(h)
   }, [t?.id])
   if (!t) return <PortalPage title="Question not found"><Btn className="w-fit" onClick={() => go(`${BASE}/support`)}>Back</Btn></PortalPage>
-  const me = `${s.me === "Owner" ? "Laura Méndez" : "Jordi Puig"} (you)`
+  const me = `${myUser(s).name} (you)`
   const set = (p: Partial<typeof t>) => customerStore.set((x) => ({ ...x, tickets: x.tickets.map((y) => (y.id === t.id ? { ...y, ...p } : y)) }))
   const d = s.deliveries.find((x) => x.ref === t.ref)
   return (

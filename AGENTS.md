@@ -62,7 +62,7 @@ This project uses **Tailwind CSS v4** through the `@tailwindcss/vite` plugin con
 > | `/portal/customer/alerts`, `/calls`, `/calls/:id` | Alerts built from the data; calls with EXTRIA only (AI or people, recorded, summary, transcript, Call Back). Customers never call the carrier |
 > | `/portal/customer/invoices`, `/invoices/:id` | To pay, After delivery, Paid. Invoice page: pay by card or bank transfer, question about the invoice, PDF, history |
 > | `/portal/customer/sites`, `/sites/new`, `/sites/:id` | Addresses with goods entrance, check-in, hours, parking, safety and contact for drivers |
-> | `/portal/customer/team`, `/team/:id` | Account owner, Booker, Finance (invoices only); invite, change role, resend, turn a login off |
+> | `/portal/customer/team`, `/team/:id`, `/team/role/:id` (`new`) | Team: People and **Roles & Access** (account owner, or a role with "Invite people and manage roles"). A role has a typed name, a switch for each sidebar section and 4 extra rights (cancel deliveries, change billing, upload company documents, invite people and manage roles). Presets: Account owner (fixed), Booker, Finance (invoices only). Role page: What it can open, People, History; delete only when no one has it. Invite with a role; change a person's role on their page. The signed-in person's sidebar, pages and buttons follow their role (`can()` in `customerStore.ts`) |
 > | `/portal/customer/account` | Company, checks and documents (upload new), billing (owner), sign-in and password |
 > | `/portal/customer/support`, `/support/:id` | Questions answered by the AI first, then a person; common questions |
 >

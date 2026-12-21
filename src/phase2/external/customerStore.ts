@@ -28,8 +28,26 @@ export type Invoice = { id: string; no: string; deliveryId?: string; ref: string
 export type EmailReq = { id: string; subject: string; received: string; body: string; attachments: string[]; status: "Being checked" | "Question for you" | "Delivery created" | "Duplicate"; fields: [string, string, "high" | "medium" | "low"][]; question?: string; answer?: string; deliveryId?: string; history: Hist[] }
 export type Call = { id: string; dir: "Outgoing" | "Incoming" | "Missed"; who: string; topic: string; ref: string; length: string; when: string; summary: string; lines: [string, string][]; actions: string[]; byAI?: boolean }
 export type Ticket = { id: string; no: string; topic: string; ref: string; status: "Open" | "Answered" | "Closed"; opened: string; msgs: Msg[] }
-export type User = { name: string; email: string; phone: string; role: "Account owner" | "Booker" | "Finance (invoices only)"; status: "Active" | "Invited" | "Deactivated"; last: string; since: string }
+export type User = { name: string; email: string; phone: string; role: string; status: "Active" | "Invited" | "Deactivated"; last: string; since: string }
 export type Notif = { id: string; text: string; when: string; link: string; read: boolean }
+/** A role the account owner makes: a typed name, the sections it can open and a few extra rights. */
+export type Role = { id: string; name: string; about: string; access: Record<string, boolean>; locked?: boolean; changed: string; history: { when: string; text: string }[] }
+/** Sidebar sections a role can open (Home is always open). Keys match the sidebar paths. */
+export const ROLE_SECTIONS: { group: string; items: [string, string][] }[] = [
+  { group: "Main", items: [["book", "New Delivery"], ["deliveries", "My Deliveries"], ["tracking", "Live Tracking"], ["rooms", "Transport Room"], ["emails", "Email Requests"], ["alerts", "Alerts"], ["calls", "Calls"]] },
+  { group: "Money", items: [["invoices", "Invoices & Payments"]] },
+  { group: "Company", items: [["sites", "Addresses & Sites"], ["team", "Team"], ["account", "Account & Documents"], ["support", "Help & Support"]] },
+]
+/** Extra rights inside the sections. */
+export const ROLE_RIGHTS: [string, string, string][] = [
+  ["cancel", "Cancel deliveries", "Only before pickup"],
+  ["billing", "Change billing details", "Invoice email, address and usual terms"],
+  ["docs", "Upload company documents", "New papers are checked by EXTRIA"],
+  ["people", "Invite people and manage roles", "Add logins, change their role, turn logins off"],
+]
+const allOn = () => Object.fromEntries([...ROLE_SECTIONS.flatMap((g) => g.items.map(([k]) => k)), ...ROLE_RIGHTS.map(([k]) => k)].map((k) => [k, true]))
+const allOff = () => Object.fromEntries(Object.keys(allOn()).map((k) => [k, false]))
+
 export type Doc = { name: string; status: "Passed" | "Checking" | "Valid" | "Expiring Soon"; expiry: string }
 
 export const eur = (n: number) => "€" + n.toLocaleString("en-GB", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })
@@ -101,6 +119,11 @@ const withVat = (n: number) => Math.round(n * (100 + VAT)) / 100
 
 const seed = {
   me: "Owner" as "Owner" | "Booker",
+  roles: [
+    { id: "owner", name: "Account owner", about: "The person who signed up the company. Always has everything.", access: allOn(), locked: true, changed: "14 Oct 2026", history: [{ when: "14 Oct 2026", text: "Made when the company joined EXTRIA" }] },
+    { id: "booker", name: "Booker", about: "Books and follows deliveries. No invoices or billing.", access: { ...allOn(), invoices: false, billing: false, docs: false, people: false }, changed: "20 Oct 2026", history: [{ when: "20 Oct 2026", text: "Made by Laura Méndez" }] },
+    { id: "finance", name: "Finance (invoices only)", about: "Sees and pays invoices.", access: { ...allOff(), deliveries: true, invoices: true, support: true }, changed: "12 Dec 2026", history: [{ when: "12 Dec 2026", text: "Made by Laura Méndez" }] },
+  ] as Role[],
   company: { name: "Iberia Pharma Labs S.L.", taxId: "ESB65432109", address: "Carrer de la Indústria 88, 08025 Barcelona", phone: "+34 932 118 400", industry: "Pharmaceuticals", manager: "Albert Flores (EXTRIA)", since: "14 Oct 2026" },
   billing: { email: "facturas@iberiapharma.es", terms: "30 days" as Terms, method: "Bank transfer" as "Bank transfer" | "Card", card: "Visa ending 4417" },
   deliveries: seedDeliveries,
@@ -200,3 +223,11 @@ export const kmBetween = (a: string, b: string) => {
   const table: Record<string, number> = { "Barcelona|Lyon": 640, "Barcelona|Madrid": 620, "Barcelona|Milan": 980, "Barcelona|Valencia": 350 }
   return table[k] || 700
 }
+
+/* ---------- roles: who can open what ---------- */
+export const roleOf = (s: CustomerState, name: string) => s.roles.find((r) => r.name === name)
+/** The signed-in person (account owner or the booker in this sample). */
+export const myUser = (s: CustomerState) => s.users.find((u) => (s.me === "Owner" ? u.role === "Account owner" : u.email.startsWith("j.puig"))) || s.users[0]
+/** Can the signed-in person use this section or right? */
+export const can = (s: CustomerState, key: string) => { const r = roleOf(s, myUser(s).role); return !!r && (r.locked || !!r.access[key]) }
+

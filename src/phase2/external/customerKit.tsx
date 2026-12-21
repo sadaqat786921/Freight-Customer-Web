@@ -10,7 +10,7 @@ import Logo from "@/components/common/Logo"
 import Button from "@/components/ui/Button"
 import { Btn } from "@/phase2/ui"
 import cn from "@/utils/cn"
-import { customerStore, now, useCustomer, type Call, type CustomerState, type Delivery } from "@/phase2/external/customerStore"
+import { can, customerStore, myUser, now, useCustomer, type Call, type CustomerState, type Delivery } from "@/phase2/external/customerStore"
 
 export const BASE = "/portal/customer"
 export const COMPANY = "Iberia Pharma Labs"
@@ -118,7 +118,7 @@ export function Stars({ n, size = 16 }: { n: number; size?: number }) {
 export type Alert = { id: string; kind: "Deliveries" | "Documents" | "Invoices" | "Emails" | "Ratings"; level: "danger" | "warning" | "info"; title: string; text: string; action: string; link: string }
 export function customerAlerts(s: CustomerState): Alert[] {
   const out: Alert[] = []
-  const finance = s.me === "Owner"
+  const finance = can(s, "invoices")
   s.deliveries.forEach((d) => {
     if (d.status === "Draft") out.push({ id: "dr-" + d.id, kind: "Documents", level: "warning", title: `${d.ref} is waiting for your documents`, text: d.docs.filter((x) => x.status !== "Passed").map((x) => `${x.name}: ${x.note || "missing"}`).join(" · "), action: "Finish Booking", link: `${BASE}/book?draft=${d.id}` })
     if (["Delivered", "Draft", "Cancelled"].includes(d.status)) return
@@ -132,7 +132,7 @@ export function customerAlerts(s: CustomerState): Alert[] {
     if (i.status === "Overdue") out.push({ id: "io-" + i.id, kind: "Invoices", level: "danger", title: `Invoice ${i.no} is overdue`, text: `Was due ${i.due}`, action: "Pay Now", link: `${BASE}/invoices/${i.id}` })
     if (i.status === "Disputed") out.push({ id: "id-" + i.id, kind: "Invoices", level: "info", title: `EXTRIA is checking your question on ${i.no}`, text: i.dispute || "", action: "Open", link: `${BASE}/invoices/${i.id}` })
   })
-  if (finance) s.docs.filter((d) => d.status === "Expiring Soon").forEach((d) => out.push({ id: "doc-" + d.name, kind: "Documents", level: "warning", title: `${d.name}: ${d.expiry.toLowerCase()}`, text: "Upload the new one so your pharma deliveries are not stopped.", action: "Upload", link: `${BASE}/account` }))
+  if (can(s, "docs")) s.docs.filter((d) => d.status === "Expiring Soon").forEach((d) => out.push({ id: "doc-" + d.name, kind: "Documents", level: "warning", title: `${d.name}: ${d.expiry.toLowerCase()}`, text: "Upload the new one so your pharma deliveries are not stopped.", action: "Upload", link: `${BASE}/account` }))
   return out
 }
 const alertStyle = { danger: ["bg-danger-bg", "text-danger", AlertTriangle], warning: ["bg-warning-bg", "text-shade-d97706", Clock], info: ["bg-brand-light", "text-brand", Bell] } as const
@@ -202,7 +202,6 @@ export function CustomerLayout() {
   const [menu, setMenu] = useState(false)
   const unread = s.notifs.filter((n) => !n.read).length
   const current = sectionOf(loc.pathname)
-  const owner = s.me === "Owner"
   const badges: Record<string, number> = {
     "/deliveries": s.deliveries.filter((d) => d.status === "Draft").length,
     "/rooms": s.deliveries.reduce((n, d) => n + (d.unread || 0), 0),
@@ -212,13 +211,14 @@ export function CustomerLayout() {
     "/calls": s.calls.filter((c) => c.dir === "Missed").length,
   }
   const close = () => { setBell(false); setMenu(false) }
-  const me = owner ? ["LM", "Laura Méndez", "Account owner"] : ["JP", "Jordi Puig", "Booker"]
+  const mu = myUser(s)
+  const me = [mu.name.split(" ").map((w) => w[0]).join("").slice(0, 2), mu.name, mu.role]
   return (
     <div className="extria-shell">
       <aside className="extria-sidebar">
         <div className="extria-logo-block"><Logo /></div>
         <div className="extria-nav-section extria-nav-scroll">
-          {NAV.map((g) => ({ ...g, items: g.items.filter((i) => owner || !i.finance) })).filter((g) => g.items.length).map((g) => (
+          {NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.to || can(s, i.to.slice(1))) })).filter((g) => g.items.length).map((g) => (
             <div key={g.label} className="extria-nav-group">
               <Text className="extria-nav-label">{g.label}</Text>
               <nav className="extria-nav">
@@ -288,12 +288,12 @@ export function CustomerLayout() {
           </div>
           <Button className="extria-topbar-avatar" onClick={() => { setMenu(!menu); setBell(false) }}>{me[0]}</Button>
           <div className="preserve-266 flex gap-2">
-            <Button onClick={() => go(`${BASE}/book`)} className="flex items-center gap-1.5 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-bold text-heading hover:bg-surface"><Plus size={15} /> New Delivery</Button>
+            {can(s, "book") && <Button onClick={() => go(`${BASE}/book`)} className="flex items-center gap-1.5 rounded-lg border border-border bg-white px-4 py-2.5 text-sm font-bold text-heading hover:bg-surface"><Plus size={15} /> New Delivery</Button>}
             <Button onClick={() => callExtria()} className={cn("flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-bold text-white transition-all hover:bg-brand-hover", "preserve-264")}><Phone size={15} /> Call EXTRIA</Button>
           </div>
         </header>
         <main className="extria-content bg-canvas" onClick={() => { if (bell || menu) close() }}>
-          {!owner && current.finance ? <Navigate to={BASE} replace /> : <Outlet />}
+          {current.to && !can(s, current.to.slice(1)) ? <Navigate to={BASE} replace /> : <Outlet />}
           <CallBar />
         </main>
       </div>
